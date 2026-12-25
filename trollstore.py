@@ -4,7 +4,6 @@ import traceback
 from pathlib import Path
 
 import click
-import requests
 from packaging.version import parse as parse_version
 from pymobiledevice3.cli.cli_common import Command
 from pymobiledevice3.exceptions import NoDeviceConnectedError, PyMobileDevice3Exception
@@ -58,8 +57,7 @@ def cli(ctx, service_provider: LockdownClient) -> None:
 
     app = click.prompt(
         """
-Please specify the removable system app you want to replace with TrollStore Helper.
-If you don't know which app to specify, specify the Tips app.
+Please specify the app you want to replace with TrollStore Helper (e.g. Developer).
 
 Enter the app name"""
     )
@@ -67,7 +65,8 @@ Enter the app name"""
     if not app.endswith(".app"):
         app += ".app"
 
-    apps_json = InstallationProxyService(service_provider).get_apps(application_type="System", calculate_sizes=False)
+    # Changed from "System" to "User" so tvOS App Store apps like Developer.app can be found
+    apps_json = InstallationProxyService(service_provider).get_apps(application_type="User", calculate_sizes=False)
 
     app_path = None
     for key, value in apps_json.items():
@@ -78,23 +77,23 @@ Enter the app name"""
                 app = app_path.name
 
     if not app_path:
-        click.secho(f"Failed to find the removable system app '{app}'!", fg="red")
-        click.secho(f"Make sure you typed the app name correctly, and that the system app '{app}' is installed to your device.", fg="red")
+        click.secho(f"Failed to find the app '{app}'!", fg="red")
+        click.secho(f"Make sure you typed the app name correctly, and that '{app}' is installed to your device.", fg="red")
         return
     elif Path("/private/var/containers/Bundle/Application") not in app_path.parents:
-        click.secho(f"'{app}' is not a removable system app!", fg="red")
-        click.secho("Please choose a removable system app. These will be Apple-made apps that can be deleted and re-downloaded.", fg="red")
+        click.secho(f"'{app}' is not in /private/var/containers/Bundle/Application!", fg="red")
         return
 
     app_uuid = app_path.parent.name
 
-    try:
-        response = requests.get("https://github.com/opa334/TrollStore/releases/latest/download/PersistenceHelper_Embedded")
-        response.raise_for_status()
-        helper_contents = response.content
-    except Exception as e:
-        click.secho(f"Failed to download TrollStore Helper: {e}", fg="red")
+    # Load your local PersistenceHelper binary instead of downloading the iOS version
+    helper_path = Path(__file__).resolve().parent / "PersistenceHelper"
+    if not helper_path.exists():
+        click.secho(f"Missing local binary: {helper_path}", fg="red")
+        click.secho("Place your PersistenceHelper file in the same folder as trollstore.py.", fg="red")
         return
+
+    helper_contents = helper_path.read_bytes()
     click.secho(f"Replacing {app} with TrollStore Helper. (UUID: {app_uuid})", fg="yellow")
 
     back = backup.Backup(
@@ -143,8 +142,7 @@ Enter the app name"""
     with DiagnosticsService(service_provider) as diagnostics_service:
         diagnostics_service.restart()
 
-    click.secho("Make sure you turn Find My iPhone back on if you use it after rebooting.", fg="green")
-    click.secho("Make sure to install a proper persistence helper into the app you chose after installing TrollStore!\n", fg="green")
+    click.secho("Done!\n", fg="green")
 
 
 def main():
